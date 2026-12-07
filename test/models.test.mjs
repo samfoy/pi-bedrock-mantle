@@ -52,7 +52,7 @@ const CURATED_IDS = FALLBACK_MODELS_RAW.map((model) => model.id).sort();
 function writeCacheFile(path, overrides = {}) {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, JSON.stringify({
-    version: 3,
+    version: 4,
     generatedAt: Date.now(),
     proxyPorts: { cmh: 0, iad: 0 },
     models: [FALLBACK_MODELS_RAW.find((model) => model.id === "openai.gpt-oss-20b")],
@@ -124,6 +124,96 @@ test("Anthropic models route through Anthropic Messages in IAD with required ver
   assert.deepEqual(model.headers, { "anthropic-version": "2023-06-01" });
   assert.deepEqual(model.input, ["text", "image"]);
   assert.equal(model.contextWindow, 1_000_000);
+});
+
+test("curated Claude models after Opus 4.7 send adaptive thinking; Haiku 4.5 keeps budget thinking", () => {
+  for (const id of ["anthropic.claude-opus-4-7", "anthropic.claude-opus-4-8"]) {
+    const model = fallbackById(id);
+    assert.deepEqual(model.compat, { forceAdaptiveThinking: true, supportsTemperature: false }, id);
+    assert.equal(model.thinkingLevelMap?.max, "max", id);
+    assert.equal(model.thinkingLevelMap?.off, undefined, `${id} can still turn thinking off`);
+  }
+  const haiku = fallbackById("anthropic.claude-haiku-4-5");
+  assert.equal(haiku.compat, undefined);
+  assert.equal(haiku.thinkingLevelMap?.max, undefined);
+});
+
+test("curated Opus 5.5, Opus 5, Sonnet 5 and Fable 5 carry Mantle's 1M context and route to IAD", () => {
+  for (const id of ["anthropic.claude-opus-5-5", "anthropic.claude-opus-5", "anthropic.claude-sonnet-5", "anthropic.claude-fable-5"]) {
+    const model = fallbackById(id);
+    assert.equal(model.api, "anthropic-messages", id);
+    assert.match(model.baseUrl ?? "", new RegExp(`:${TEST_PORTS.iad}/anthropic$`), id);
+    assert.equal(model.contextWindow, 1_000_000, id);
+    assert.equal(model.maxTokens, 32000, id);
+    assert.deepEqual(model.input, ["text", "image"], id);
+    assert.deepEqual(model.compat, { forceAdaptiveThinking: true, supportsTemperature: false }, id);
+  }
+});
+
+test("discovered Claude models get the thinking mode their API accepts", async () => {
+  await withMockedFetch((url) => {
+    if (url.includes("us-east-2")) throw new Error("CMH unavailable");
+    return new Response(JSON.stringify({ data: [
+      { id: "anthropic.claude-opus-5-5" },
+      { id: "anthropic.claude-sonnet-5-5" },
+      { id: "anthropic.claude-fable-5" },
+      { id: "anthropic.claude-opus-5" },
+      { id: "anthropic.claude-sonnet-5" },
+      { id: "anthropic.claude-haiku-4-5" },
+      { id: "anthropic.claude-haiku-4-5-20251001-v1:0" },
+      { id: "anthropic.claude-sonnet-4-20250514" },
+      { id: "anthropic.claude-3-7-sonnet-20250219" },
+    ] }), { status: 200, headers: { "content-type": "application/json" } });
+  }, async () => {
+    const byId = new Map((await fetchModels(TEST_PORTS)).map((model) => [model.id, model]));
+    const adaptive = { forceAdaptiveThinking: true, supportsTemperature: false };
+    // Thinking cannot be disabled on these, so "off" is hidden.
+    for (const id of ["anthropic.claude-opus-5-5", "anthropic.claude-sonnet-5-5", "anthropic.claude-fable-5"]) {
+      assert.deepEqual(byId.get(id)?.compat, adaptive, id);
+      assert.equal(byId.get(id)?.thinkingLevelMap?.off, null, id);
+    }
+    for (const id of ["anthropic.claude-opus-5", "anthropic.claude-sonnet-5"]) {
+      assert.deepEqual(byId.get(id)?.compat, adaptive, id);
+      assert.equal(byId.get(id)?.thinkingLevelMap?.off, undefined, id);
+    }
+    for (const id of [
+      "anthropic.claude-haiku-4-5",
+      "anthropic.claude-haiku-4-5-20251001-v1:0",
+      "anthropic.claude-sonnet-4-20250514",
+      "anthropic.claude-3-7-sonnet-20250219",
+    ]) {
+      assert.equal(byId.get(id)?.compat, undefined, id);
+    }
+  });
+});
+
+test("pi-ai's anthropic-messages driver sends the thinking shape each Claude model accepts", async () => {
+  const { anthropicMessagesApi } = await import("@earendil-works/pi-ai/compat");
+  const { streamSimple } = anthropicMessagesApi();
+  const requestBody = async (model) => {
+    let body;
+    const fetchStub = async (_url, init) => {
+      body = JSON.parse(String(init.body));
+      return new Response(JSON.stringify({ type: "error", error: { type: "api_error", message: "stub" } }), { status: 400 });
+    };
+    const events = streamSimple(
+      { ...model, provider: "bedrock-mantle" },
+      { messages: [{ role: "user", content: "hi", timestamp: Date.now() }] },
+      { reasoning: "high", apiKey: "sigv4-via-proxy", fetch: fetchStub, maxRetries: 0 },
+    );
+    for await (const _event of events) { /* drain until the stub's error ends the stream */ }
+    assert.ok(body, `pi sent no request for ${model.id}`);
+    return body;
+  };
+
+  const opus = await requestBody(fallbackById("anthropic.claude-opus-4-8"));
+  assert.equal(opus.thinking?.type, "adaptive");
+  assert.equal(opus.thinking?.budget_tokens, undefined);
+  assert.deepEqual(opus.output_config, { effort: "high" });
+
+  const haiku = await requestBody(fallbackById("anthropic.claude-haiku-4-5"));
+  assert.equal(haiku.thinking?.type, "enabled");
+  assert.equal(typeof haiku.thinking?.budget_tokens, "number");
 });
 
 test("region selection prefers CMH for OpenAI-compatible models and falls back to IAD", async () => {
@@ -272,8 +362,9 @@ test("fastModels rejects caches with a stale schema version", () => {
   writeCacheFile(process.env.BEDROCK_MANTLE_MODEL_CACHE);
   assert.deepEqual(fastModels(TEST_PORTS).map((model) => model.id), ["openai.gpt-oss-20b"]);
 
-  // Version 2 caches predate baseUrl validation and must be discarded.
-  for (const version of [1, 2]) {
+  // Version 2 caches predate baseUrl validation, version 3 caches the Claude
+  // compat flags; both must be discarded.
+  for (const version of [1, 2, 3]) {
     writeCacheFile(process.env.BEDROCK_MANTLE_MODEL_CACHE, { version });
     assert.deepEqual(fastModels(TEST_PORTS).map((model) => model.id).sort(), CURATED_IDS, `version ${version}`);
   }

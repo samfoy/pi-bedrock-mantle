@@ -191,6 +191,47 @@ describe("signAndForward", () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  // pi's Anthropic driver uses client.beta.messages, which adds ?beta=true.
+  test("signs the query string apart from the path and still sends it upstream", async () => {
+    const originalFetch = globalThis.fetch;
+    let captured;
+    globalThis.fetch = async (url, init) => {
+      captured = { url: new URL(String(url)), headers: init.headers, body: Buffer.from(init.body) };
+      return new Response("ok", { status: 200 });
+    };
+
+    try {
+      await signAndForward({
+        method: "POST",
+        path: "/anthropic/v1/messages?beta=true&b=2&b=1",
+        body: "{}",
+        region: "us-east-1",
+      });
+      assert.equal(captured.url.pathname, "/anthropic/v1/messages");
+      assert.equal(captured.url.search, "?beta=true&b=2&b=1", "the query goes upstream unchanged");
+
+      const { authorization, "x-amz-date": amzDate, ...headers } = captured.headers;
+      const signer = new SignatureV4({
+        credentials: { accessKeyId: FAKE_ACCESS_KEY_ID, secretAccessKey: FAKE_SECRET_ACCESS_KEY },
+        service: "bedrock",
+        region: "us-east-1",
+        sha256: Sha256,
+      });
+      const resigned = await signer.sign({
+        method: "POST",
+        protocol: "https:",
+        hostname: captured.url.hostname,
+        path: captured.url.pathname,
+        query: { beta: "true", b: ["2", "1"] },
+        headers: { ...headers, "content-length": String(captured.body.length) },
+        body: captured.body,
+      }, { signingDate: new Date(amzDate.replace(/^(\d{4})(\d\d)(\d\d)T(\d\d)(\d\d)(\d\d)Z$/, "$1-$2-$3T$4:$5:$6Z")) });
+      assert.equal(resigned.headers.authorization, authorization);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });
 
 describe("createSigningProxy", () => {

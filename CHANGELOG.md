@@ -4,6 +4,33 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Model metadata for `anthropic.claude-opus-5-5`, `anthropic.claude-opus-5`,
+  `anthropic.claude-sonnet-5` and `anthropic.claude-fable-5`: a 1M context
+  window, as bedrock-mantle reports for each, instead of the inferred
+  200,000, and `maxTokens` 32000 like Opus 4.7 and 4.8 instead of 16000. They
+  are also in the curated fallback list.
+
+### Fixed
+
+- Claude requests no longer fail with 401 "The request signature we
+  calculated does not match". pi's Anthropic driver posts to
+  `/anthropic/v1/messages?beta=true`, and the proxy signed the query string
+  as part of the path; it now signs the path and the query separately.
+- Claude Opus 4.7, Opus 4.8 and newer discovered Claude models (Opus 5,
+  Opus 5.5, Sonnet 5, Fable 5) no longer fail with 400
+  `"thinking.type.enabled" is not supported for this model` when a thinking
+  level is on. They now set pi's `compat.forceAdaptiveThinking`, so pi sends
+  adaptive thinking with `output_config.effort`, and offer the `max` level.
+  Claude 3.x and 4.0-4.6 (Haiku 4.5) keep budget thinking. On Opus 5.5,
+  Sonnet 5.5, Fable and Mythos, which cannot turn thinking off, pi no longer
+  offers the `off` level.
+- The model cache schema is now version 4, so caches written before the
+  thinking fix are discarded.
+
 ## [1.1.0] - 2026-09-24
 
 Everything since 1.0.2, the last version on npm (2026-06-04). GitHub `main`
