@@ -48,6 +48,13 @@ export interface PiModelConfig {
     maxTokens: number;
     headers?: Record<string, string>;
     thinkingLevelMap?: Partial<Record<string, string | null>>;
+    /** pi-ai's per-model request compat flags (see pi-ai's compat schema). */
+    compat?: {
+        /** Send thinking.type "adaptive" + output_config.effort instead of budget_tokens. */
+        forceAdaptiveThinking?: boolean;
+        /** Whether the model accepts a non-default temperature. */
+        supportsTemperature?: boolean;
+    };
 }
 /**
  * The baseUrl a request for `model` must use now. pi keeps copies of a model

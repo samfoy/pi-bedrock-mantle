@@ -53,6 +53,13 @@ export interface PiModelConfig {
   maxTokens: number;
   headers?: Record<string, string>;
   thinkingLevelMap?: Partial<Record<string, string | null>>;
+  /** pi-ai's per-model request compat flags (see pi-ai's compat schema). */
+  compat?: {
+    /** Send thinking.type "adaptive" + output_config.effort instead of budget_tokens. */
+    forceAdaptiveThinking?: boolean;
+    /** Whether the model accepts a non-default temperature. */
+    supportsTemperature?: boolean;
+  };
 }
 
 interface CachedModels {
@@ -72,7 +79,8 @@ interface CachedModels {
 }
 
 // 3: baseUrls are validated on read; caches from earlier versions are discarded.
-const CACHE_VERSION = 3;
+// 4: Claude models carry pi-ai compat flags; older caches lack them.
+const CACHE_VERSION = 4;
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CACHE_ENV = "BEDROCK_MANTLE_MODEL_CACHE";
 const CMH_PLACEHOLDER = "{{CMH_PORT}}";
@@ -269,9 +277,10 @@ const KNOWN: Record<string, ModelSpec> = {
   "openai.gpt-oss-safeguard-120b": { contextWindow: 128000, maxTokens: 4096,  reasoning: false, input: ["text"] },
   "openai.gpt-oss-safeguard-20b":  { contextWindow: 128000, maxTokens: 4096,  reasoning: false, input: ["text"] },
   // Anthropic — us-east-1 only
-  // opus-4-7: adaptive thinking (reasoning summaries via display:summarized); effort levels low/medium/high/xhigh
+  // Thinking mode per model: see claudeThinkingSpec.
+  // opus-4-7: adaptive thinking (reasoning summaries via display:summarized); effort levels low/medium/high/xhigh/max
   "anthropic.claude-opus-4-7":   { contextWindow: 1000000, maxTokens: 32000,  reasoning: true,  input: ["text", "image"], thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh" } },
-  // opus-4-8: adaptive thinking (1M context); budget-based extended thinking
+  // opus-4-8: adaptive thinking only (1M context); budget_tokens returns a 400
   "anthropic.claude-opus-4-8":   { contextWindow: 1000000, maxTokens: 32000,  reasoning: true,  input: ["text", "image"], thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh" } },
   // haiku-4-5: budget-based extended thinking
   "anthropic.claude-haiku-4-5":  { contextWindow: 200000, maxTokens: 16000,  reasoning: true,  input: ["text", "image"], thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh" } },
@@ -362,6 +371,31 @@ function isOpenAIResponses(id: string): boolean {
   return /^openai\.gpt-5\./.test(id);
 }
 
+// Claude before Opus 4.7 (3.x and 4.0-4.6, e.g. haiku-4-5) takes budget thinking
+// ({type: "enabled", budget_tokens}). Every later Claude (Opus 4.7+, Sonnet 5+,
+// Haiku 5+, Fable, Mythos) rejects budget_tokens with a 400.
+const BUDGET_THINKING_CLAUDE = /^anthropic\.claude-(?:3|(?:haiku|sonnet|opus)-4(?:-[0-6])?(?:$|[@:]|-\d{8}))/;
+// Claude whose thinking cannot be turned off: {type: "disabled"} returns a 400.
+const ALWAYS_THINKING_CLAUDE = /^anthropic\.claude-(?:opus-5-5|sonnet-5-5|fable-|mythos-)/;
+
+/**
+ * pi-ai's anthropic-messages driver sends adaptive thinking (thinking.type
+ * "adaptive" + output_config.effort) only when `compat.forceAdaptiveThinking`
+ * is set, and budget thinking otherwise. Discovered Claude models carry no pi
+ * metadata, so the flag has to come from here.
+ */
+function claudeThinkingSpec(id: string, spec: ModelSpec): Pick<PiModelConfig, "thinkingLevelMap" | "compat"> {
+  if (BUDGET_THINKING_CLAUDE.test(id)) return {};
+  const thinkingLevelMap: Partial<Record<string, string | null>> = { ...spec.thinkingLevelMap, max: "max" };
+  // pi sends {type: "disabled"} for "off"; null hides the level instead.
+  if (ALWAYS_THINKING_CLAUDE.test(id)) thinkingLevelMap.off = null;
+  return {
+    thinkingLevelMap,
+    // Adaptive-thinking Claude models also reject a non-default temperature.
+    compat: { forceAdaptiveThinking: true, supportsTemperature: false },
+  };
+}
+
 /**
  * Build a model config with placeholder baseUrls. The placeholder port is
  * substituted with the actual bound port via `applyPorts` either at cache
@@ -382,6 +416,7 @@ function buildConfig(id: string, regions: Set<string>): PiModelConfig {
     // Anthropic Messages API on us-east-1 proxy.
     return {
       ...base,
+      ...claudeThinkingSpec(id, spec),
       api: "anthropic-messages",
       baseUrl: `http://127.0.0.1:${IAD_PLACEHOLDER}/anthropic`,
       headers: { "anthropic-version": "2023-06-01" },
