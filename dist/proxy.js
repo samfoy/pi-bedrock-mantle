@@ -200,12 +200,25 @@ export async function signAndForward(input) {
             headersToSign[lower] = v;
         }
     }
+    // SigV4 signs the path and the query string separately. pi's Anthropic
+    // driver calls client.beta.messages, which posts to
+    // /anthropic/v1/messages?beta=true; signed as one path, the "?" and "=" are
+    // escaped into the canonical URI and upstream answers 401.
+    const queryStart = path.indexOf("?");
+    const pathname = queryStart === -1 ? path : path.slice(0, queryStart);
+    const searchParams = new URLSearchParams(queryStart === -1 ? "" : path.slice(queryStart + 1));
+    const query = {};
+    for (const key of new Set(searchParams.keys())) {
+        const values = searchParams.getAll(key);
+        query[key] = values.length === 1 ? values[0] : values;
+    }
     const signer = makeSigner(region);
     const signed = await signer.sign({
         method: method.toUpperCase(),
         protocol: "https:",
         hostname: host,
-        path,
+        path: pathname,
+        query,
         headers: headersToSign,
         // The Buffer fetch sends: the signer hashes its bytes as-is, while a
         // utf-8 string would replace invalid sequences with U+FFFD first.
