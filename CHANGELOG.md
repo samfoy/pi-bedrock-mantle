@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Model metadata for `anthropic.claude-opus-5-5`, `anthropic.claude-opus-5`,
+  `anthropic.claude-sonnet-5` and `anthropic.claude-fable-5`: a 1M context
+  window, as bedrock-mantle reports for each, instead of the inferred
+  200,000, and `maxTokens` 32000 like Opus 4.7 and 4.8 instead of 16000. They
+  are also in the curated fallback list.
+
 ### Fixed
 
 - Claude requests no longer fail with 401 "The request signature we

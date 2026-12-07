@@ -218,6 +218,13 @@ const KNOWN = {
     "anthropic.claude-opus-4-8": { contextWindow: 1000000, maxTokens: 32000, reasoning: true, input: ["text", "image"], thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh" } },
     // haiku-4-5: budget-based extended thinking
     "anthropic.claude-haiku-4-5": { contextWindow: 200000, maxTokens: 16000, reasoning: true, input: ["text", "image"], thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh" } },
+    // opus-5-5, opus-5, sonnet-5, fable-5: adaptive thinking only. bedrock-mantle us-east-1 (2026-12-07)
+    // reports a 1,000,000-token prompt limit and 128,000 max output tokens for each; maxTokens stays
+    // at 32000 like opus-4-7 / opus-4-8.
+    "anthropic.claude-opus-5-5": { contextWindow: 1000000, maxTokens: 32000, reasoning: true, input: ["text", "image"], thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh" } },
+    "anthropic.claude-opus-5": { contextWindow: 1000000, maxTokens: 32000, reasoning: true, input: ["text", "image"], thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh" } },
+    "anthropic.claude-sonnet-5": { contextWindow: 1000000, maxTokens: 32000, reasoning: true, input: ["text", "image"], thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh" } },
+    "anthropic.claude-fable-5": { contextWindow: 1000000, maxTokens: 32000, reasoning: true, input: ["text", "image"], thinkingLevelMap: { minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh" } },
     // DeepSeek
     "deepseek.v3.1": { contextWindow: 163840, maxTokens: 32768, reasoning: false, input: ["text"] },
     "deepseek.v3.2": { contextWindow: 163840, maxTokens: 32768, reasoning: false, input: ["text"] },
@@ -241,6 +248,10 @@ const ANTHROPIC_IDS = new Set([
     "anthropic.claude-opus-4-7",
     "anthropic.claude-opus-4-8",
     "anthropic.claude-haiku-4-5",
+    "anthropic.claude-opus-5-5",
+    "anthropic.claude-opus-5",
+    "anthropic.claude-sonnet-5",
+    "anthropic.claude-fable-5",
 ]);
 // ─── Heuristics for unknown models ───────────────────────────────────────────
 function inferSpec(id) {

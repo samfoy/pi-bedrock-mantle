@@ -11,7 +11,7 @@ Bedrock-mantle accepts both a long-term `AWS_BEARER_TOKEN_BEDROCK` key *and* sta
 Dynamically discovered when a session starts, from the live `/v1/models` endpoint in both regions. Models seen so far include:
 
 - **OpenAI**: GPT-5.6 Luna/Sol/Terra (1M context), GPT-5.5, GPT-5.4 (+ dated variants), GPT-OSS 120B/20B, GPT-OSS Safeguard 120B/20B
-- **Anthropic** (us-east-1): Claude Opus 4.8, Claude Opus 4.7, Claude Haiku 4.5
+- **Anthropic** (us-east-1): Claude Opus 5.5, Claude Opus 5, Claude Sonnet 5, Claude Fable 5, Claude Opus 4.8, Claude Opus 4.7, Claude Haiku 4.5
 - **DeepSeek**: V3.1, V3.2
 - **Qwen3**: 32B, 235B, Coder variants, VL (vision)
 - **Mistral**: Magistral, Devstral, Ministral, Voxtral

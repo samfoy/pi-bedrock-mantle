@@ -138,6 +138,18 @@ test("curated Claude models after Opus 4.7 send adaptive thinking; Haiku 4.5 kee
   assert.equal(haiku.thinkingLevelMap?.max, undefined);
 });
 
+test("curated Opus 5.5, Opus 5, Sonnet 5 and Fable 5 carry Mantle's 1M context and route to IAD", () => {
+  for (const id of ["anthropic.claude-opus-5-5", "anthropic.claude-opus-5", "anthropic.claude-sonnet-5", "anthropic.claude-fable-5"]) {
+    const model = fallbackById(id);
+    assert.equal(model.api, "anthropic-messages", id);
+    assert.match(model.baseUrl ?? "", new RegExp(`:${TEST_PORTS.iad}/anthropic$`), id);
+    assert.equal(model.contextWindow, 1_000_000, id);
+    assert.equal(model.maxTokens, 32000, id);
+    assert.deepEqual(model.input, ["text", "image"], id);
+    assert.deepEqual(model.compat, { forceAdaptiveThinking: true, supportsTemperature: false }, id);
+  }
+});
+
 test("discovered Claude models get the thinking mode their API accepts", async () => {
   await withMockedFetch((url) => {
     if (url.includes("us-east-2")) throw new Error("CMH unavailable");
